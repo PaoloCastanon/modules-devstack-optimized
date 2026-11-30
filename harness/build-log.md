@@ -1552,3 +1552,60 @@ Revalidación del 28/10/2026: se ejecutó `GOMAXPROCS=2 GOTOOLCHAIN=local make c
     si Glance Go se reinicia durante la tarea, esta se cierra como fallida.
     Si una petición tiene a la vez datos de `glance-download` inválidos y la
     imagen en un estado que no es `queued`, Go responde 400 y el original 409.
+
+- **2026-11-27 — Placement Go + Glance Go juntos con Nova; campaña conjunta preparada.**
+  - **E2E:** `glance_suite.py --with-placement-go` sobre `627691c`, dos corridas
+    consecutivas 16/16 con limpieza completa en la VM local. Antes fallaba en el
+    preflight porque `glance_go_shared` no existía (solo la crean
+    `glance_replace.py install` y el plugin): `prepare_official` ahora la crea
+    con la cuenta del original (`CREATE DATABASE IF NOT EXISTS`), con prueba.
+    Los scripts deben correr con `/opt/stack/data/venv/bin/python3`.
+  - **Campaña:** protocolo `joint-protocol-compact-v3.json` (2×2, lotes de 1 y 2
+    boots, 3 repeticiones, imagen fría por boot), runner
+    `scripts/integration/joint_campaign.py`, muestreo de cgroups
+    `scripts/benchmarks/cgroup_sampler.py` y análisis `analyze_joint.py`.
+    Pruebas unitarias en `tests/unit/test_joint_campaign.py`.
+  - **Piloto:** intento 1 detenido en el bloque 2 por un defecto del runner
+    (espera de borrado con `get_server`), corregido; intento 2 **8/8 bloques,
+    12 boots, limpieza completa**.
+    [Evidencia](../evidence/sprint5/benchmarks/joint-pilot-20261127/README.md).
+  - **Verificación:** `make check` OK antes de los cambios; tests unitarios
+    nuevos OK.
+  - **Oficial** (mismo código `1b74b3d` y binarios): **24/24 bloques, 36 boots,
+    limpieza completa**, primer intento. Boot igual en las cuatro variantes
+    (go-go/python-python ≈ 0,99); mismas peticiones de Nova; Placement Go ~13 MiB
+    y ~0,01 s de CPU frente a ~178 MiB y 0,07–0,17 s; Glance Go ~18 MiB frente a
+    ~236 MiB. VM apagada.
+    [Evidencia](../evidence/sprint5/benchmarks/joint-official-20261127/README.md).
+
+- **2026-11-28 — Campaña conjunta por API (Placement y Glance a la vez), aceptada 72/72.**
+  - Instrumentos: `joint_lab.py` (VM, compone `placement_lab` y `glance_lab`),
+    `joint_api_campaign.py` (host, los dos generadores revisados en paralelo
+    con barrera común antes de medir), `analyze_joint_api.py` (método B18 por
+    servicio). Protocolo `joint-api-protocol-v1.json`: 3 pares de cargas,
+    C=1/16, 4 variantes, 3 repeticiones, 10 s + 30 s.
+  - Piloto: intento 1 detenido (solape 89 % con C=16 y orden de restauración de
+    controles; VM correcta, limpieza terminada a mano), corregido en `7ce3cb8`;
+    intento 2 24/24.
+  - **Oficial 72/72, limpieza completa**: Placement Go con Glance de fondo
+    2,9–15× ops/s, CPU/op 0,06–0,10×, PSS ~16 frente a ~190 MiB; Glance Go con
+    Placement de fondo CPU/op 0,05–0,17×, PSS ~18 frente a ~237 MiB; pila go-go
+    ~35 MiB frente a ~430 MiB. Opción A del usuario: lazo cerrado en ambos,
+    se reporta la competencia por CPU.
+    [Evidencia](../evidence/sprint5/benchmarks/joint-api-official-20261128/README.md).
+
+- **2026-11-28 — Campaña conjunta con Nova v4 (parte B), aceptada 60/60.**
+  - Protocolo `joint-protocol-compact-v4.json`: 2×2 variantes, 1/2/4 boots a
+    la vez, 5 repeticiones (60 bloques, 140 boots). Por boot: fases desde el
+    journal de nova-compute (POST→cómputo, preparación, spawn, descarga de
+    imagen, POST→build). Por bloque: CPU por boot, PSS medio y ventana de
+    reposo previa.
+  - Piloto: intento 1 detenido en el bloque 1 solo por `phases_ok` (eventos de
+    Nova con resolución de 1 s y líneas del journal en bytes), corregido en
+    `9c3f830`; intento 2 12/12.
+  - **Oficial 60/60, limpieza completa**: boot igual en las cuatro variantes
+    (cocientes 0,92–1,05); tiempo del lado del servidor por boot, Placement
+    17 frente a 102 ms y Glance 42,5 frente a 109 ms; CPU por boot de la pila
+    0,42–0,56×; PSS de la pila ~32 frente a ~417 MiB (0,076×).
+    [Evidencia](../evidence/sprint5/benchmarks/joint-v4-official-20261128/README.md).
+
